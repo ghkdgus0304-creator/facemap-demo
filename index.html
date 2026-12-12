@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FaceMap Consult · 얼굴 비율 상담 도구 (데모)</title>
+<meta name="description" content="3D 얼굴 랜드마크로 얼굴 비율을 측정하고 변화 시뮬레이션을 보여주는 상담용 데모. 영상은 기기 안에서만 처리됩니다.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#f4f1ec; --card:#fffdf9; --ink:#1f1d1a; --muted:#7a736a; --line:#e6e0d6;
+    --accent:#b4532a; --accent-soft:#f5e4da; --good:#2f7d5b; --warn:#b98318; --bad:#b23a3a;
+    --radius:14px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:"Pretendard",-apple-system,"Apple SD Gothic Neo",sans-serif;font-size:15px;line-height:1.5}
+  h1,h2,h3{font-family:"Noto Serif KR",serif;font-weight:700;margin:0;letter-spacing:-.01em}
+  button{font:inherit;cursor:pointer}
+  header{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:18px 28px;border-bottom:1px solid var(--line);background:var(--card)}
+  header h1{font-size:20px}
+  header h1 span{color:var(--accent)}
+  .badge{font-size:12px;padding:3px 9px;border-radius:99px;background:var(--accent-soft);color:var(--accent);font-weight:600}
+  .disclaimer{margin-left:auto;font-size:12.5px;color:var(--muted);max-width:520px}
+  .steps{display:flex;gap:6px;padding:14px 28px 0;flex-wrap:wrap}
+  .step{font-size:13px;padding:6px 12px;border-radius:99px;border:1px solid var(--line);color:var(--muted);background:var(--card)}
+  .step.on{border-color:var(--ink);color:var(--ink);font-weight:600}
+  .step.done{color:var(--good);border-color:#cfe3d8}
+  main{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(320px,1fr);gap:18px;padding:16px 28px 40px;max-width:1440px;margin:0 auto}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:18px}
+  .card h2{font-size:16px;margin-bottom:12px;display:flex;align-items:center;gap:8px}
+  .card h2 small{font-family:"Pretendard",sans-serif;font-weight:500;color:var(--muted);font-size:12.5px}
+  .toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+  .btn{border:1px solid var(--line);background:#fff;padding:8px 14px;border-radius:10px;font-weight:600;font-size:14px;color:var(--ink)}
+  .btn:hover{border-color:var(--ink)}
+  .btn.primary{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .btn.accent{background:var(--accent);color:#fff;border-color:var(--accent)}
+  .btn:disabled{opacity:.4;cursor:not-allowed}
+  .stage{position:relative;background:#1b1916;border-radius:12px;overflow:hidden;aspect-ratio:4/3;display:flex;align-items:center;justify-content:center}
+  .stage canvas{max-width:100%;max-height:100%;display:block;touch-action:none}
+  .empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#cfc7bb;text-align:center;padding:24px;gap:6px}
+  .empty b{color:#fff;font-size:16px}
+  .hint{position:absolute;left:50%;top:12px;transform:translateX(-50%);background:rgba(0,0,0,.65);color:#fff;font-size:13px;padding:6px 12px;border-radius:99px;display:none;white-space:nowrap}
+  .tag{position:absolute;top:12px;font-size:12px;font-weight:700;color:#fff;background:rgba(0,0,0,.55);padding:3px 9px;border-radius:6px;display:none}
+  .tag.l{left:12px}.tag.r{right:12px}
+  .toggles{display:flex;gap:16px;flex-wrap:wrap;margin-top:10px;font-size:13.5px;color:var(--muted)}
+  .toggles label{display:flex;align-items:center;gap:6px;cursor:pointer}
+  .status{font-size:12.5px;color:var(--muted);margin-top:8px}
+  .side{display:flex;flex-direction:column;gap:18px}
+  .score{display:flex;gap:18px;align-items:center}
+  .ring{position:relative;width:104px;height:104px;flex:none}
+  .ring svg{transform:rotate(-90deg)}
+  .ring .num{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+  .ring .num b{font-size:28px;font-family:"Noto Serif KR",serif;line-height:1}
+  .ring .num span{font-size:11px;color:var(--muted)}
+  .score p{margin:0;font-size:13.5px;color:var(--muted)}
+  .score .delta{font-weight:700}
+  .metrics{list-style:none;padding:0;margin:14px 0 0;display:flex;flex-direction:column;gap:2px}
+  .metric{padding:10px 0;border-top:1px solid var(--line)}
+  .metric .row{display:flex;align-items:baseline;gap:8px}
+  .metric .name{font-weight:600}
+  .metric .val{margin-left:auto;font-variant-numeric:tabular-nums;font-weight:700}
+  .metric .val .after{color:var(--accent)}
+  .metric .ideal{font-size:12px;color:var(--muted)}
+  .metric .desc{font-size:12.5px;color:var(--muted);margin-top:2px}
+  .pill{font-size:11px;font-weight:700;padding:1px 7px;border-radius:99px}
+  .pill.g{background:#e3f1ea;color:var(--good)} .pill.w{background:#f7edd6;color:var(--warn)} .pill.b{background:#f6dfdf;color:var(--bad)} .pill.i{background:#ece8e1;color:var(--muted)}
+  .bar{height:6px;border-radius:99px;background:#eee8df;margin-top:6px;position:relative;overflow:hidden}
+  .bar i{position:absolute;left:0;top:0;bottom:0;border-radius:99px}
+  .fifths{display:flex;height:22px;border-radius:6px;overflow:hidden;margin-top:6px;font-size:10.5px;font-weight:700}
+  .fifths div{display:flex;align-items:center;justify-content:center;color:#fff}
+  .points{margin:0;padding-left:18px;font-size:13.5px}
+  .points li{margin:4px 0}
+  .sim-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px 22px}
+  .slider label{display:flex;justify-content:space-between;font-size:13.5px;font-weight:600}
+  .slider label span{color:var(--accent);font-variant-numeric:tabular-nums}
+  .slider small{display:block;font-size:11.5px;color:var(--muted)}
+  input[type=range]{width:100%;accent-color:var(--accent)}
+  .locked{opacity:.45;pointer-events:none}
+  .wide{grid-column:1/-1}
+  .bottom{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(320px,1fr);gap:18px;grid-column:1/-1}
+  #mesh3d{width:100%;height:300px;display:block;background:#1b1916;border-radius:12px;cursor:grab}
+  .memo input,.memo textarea{width:100%;font:inherit;border:1px solid var(--line);border-radius:10px;padding:9px 11px;background:#fff;margin-bottom:10px}
+  .memo textarea{min-height:110px;resize:vertical}
+  .memo label{font-size:12.5px;color:var(--muted);font-weight:600}
+  #print-sheet{display:none}
+  @media (max-width:980px){
+    main,.bottom{grid-template-columns:1fr}
+    header{padding:14px 16px} main{padding:14px 16px 32px} .steps{padding:12px 16px 0}
+    .disclaimer{margin-left:0}
+    .sim-grid{grid-template-columns:1fr}
+  }
+  @media print{
+    header,.steps,main{display:none!important}
+    body{background:#fff}
+    #print-sheet{display:block;padding:10mm;font-size:12px}
+    #print-sheet h1{font-size:20px;margin-bottom:4px}
+    #print-sheet .imgs{display:flex;gap:8mm;margin:6mm 0}
+    #print-sheet .imgs figure{margin:0;flex:1;text-align:center}
+    #print-sheet .imgs img{width:100%;border-radius:6px}
+    #print-sheet table{width:100%;border-collapse:collapse;margin:4mm 0}
+    #print-sheet td,#print-sheet th{border-bottom:1px solid #ddd;padding:5px 4px;text-align:left}
+    #print-sheet .note{white-space:pre-wrap;border:1px solid #ddd;border-radius:6px;padding:8px;min-height:30mm}
+    #print-sheet .foot{color:#777;font-size:10.5px;margin-top:6mm}
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>FaceMap <span>Consult</span></h1>
+  <span class="badge">상담용 · 데모</span>
+  <p class="disclaimer">이 도구는 얼굴 비율을 측정하고 시각화해 상담을 돕는 참고 자료입니다. 의학적 진단이 아니며, 시술 여부와 방법은 반드시 의료진이 판단합니다.</p>
+</header>
+
+<nav class="steps" id="steps">
+  <span class="step on" data-s="1">① 촬영 · 사진 불러오기</span>
+  <span class="step" data-s="2">② 비율 분석</span>
+  <span class="step" data-s="3">③ 변화 시뮬레이션</span>
+  <span class="step" data-s="4">④ 상담 기록</span>
+</nav>
+
+<main>
+  <section class="card">
+    <h2>고객 얼굴 <small id="modeLabel">대기 중</small></h2>
+    <div class="toolbar">
+      <button class="btn primary" id="btnCam" disabled>카메라 시작</button>
+      <button class="btn" id="btnFile" disabled>사진 불러오기</button>
+      <input type="file" id="file" accept="image/*" hidden>
+      <button class="btn accent" id="btnShot" disabled>촬영 · 분석 고정</button>
+      <button class="btn" id="btnRetake" disabled>다시 촬영</button>
+    </div>
+    <div class="stage" id="stageWrap">
+      <canvas id="stage"></canvas>
+      <div class="empty" id="empty"><b>얼굴 인식 모델을 불러오는 중…</b><span>처음 한 번은 몇 초 걸릴 수 있어요.</span></div>
+      <div class="hint" id="hint"></div>
+      <div class="tag l" id="tagL">현재</div><div class="tag r" id="tagR">시뮬레이션</div>
+    </div>
+    <div class="toggles">
+      <label><input type="checkbox" id="tGuides" checked> 비율 가이드선</label>
+      <label><input type="checkbox" id="tMesh" checked> 3D 메쉬</label>
+      <label><input type="checkbox" id="tCompare"> 전/후 비교 (화면을 드래그)</label>
+    </div>
+    <div class="status" id="status">정면을 바라보고, 머리카락이 이마와 턱선을 가리지 않게 해 주세요. 영상은 이 기기 안에서만 처리되고 서버로 전송되지 않습니다.</div>
+  </section>
+
+  <aside class="side">
+    <section class="card">
+      <h2>비율 분석 리포트</h2>
+      <div class="score">
+        <div class="ring">
+          <svg width="104" height="104"><circle cx="52" cy="52" r="44" stroke="#eee8df" stroke-width="10" fill="none"/>
+            <circle id="ringFg" cx="52" cy="52" r="44" stroke="var(--accent)" stroke-width="10" fill="none" stroke-linecap="round" stroke-dasharray="276.5" stroke-dashoffset="276.5"/></svg>
+          <div class="num"><b id="scoreNum">–</b><span>비율 조화도</span></div>
+        </div>
+        <div>
+          <p id="scoreText">얼굴이 인식되면 측정값이 여기에 표시됩니다.</p>
+          <p id="faceShape" style="margin-top:6px"></p>
+        </div>
+      </div>
+      <ul class="metrics" id="metrics"></ul>
+    </section>
+    <section class="card">
+      <h2>상담 참고 포인트 <small>기준과 차이가 큰 순서</small></h2>
+      <ol class="points" id="points"><li style="color:var(--muted)">분석 후 표시됩니다.</li></ol>
+    </section>
+  </aside>
+
+  <section class="card wide locked" id="simCard">
+    <h2>변화 시뮬레이션 <small id="simHint">먼저 ‘촬영 · 분석 고정’을 눌러 주세요</small></h2>
+    <div class="sim-grid" id="sliders"></div>
+    <div class="toolbar" style="margin:14px 0 0">
+      <button class="btn" id="btnSimReset">초기화</button>
+      <span class="status" style="margin:0;align-self:center">시뮬레이션은 사진을 변형한 예시 이미지이며, 실제 시술 결과를 보장하지 않습니다.</span>
+    </div>
+  </section>
+
+  <div class="bottom">
+    <section class="card">
+      <h2>3D 얼굴 메쉬 <small>드래그해서 돌려 보세요 · 랜드마크 478개</small></h2>
+      <canvas id="mesh3d"></canvas>
+    </section>
+    <section class="card memo">
+      <h2>상담 기록</h2>
+      <label>고객명 / 차트번호</label><input id="memoName" placeholder="예: 홍길동 / 2026-1212">
+      <label>상담 메모</label><textarea id="memoText" placeholder="고객이 원하는 방향, 의료진 소견, 다음 일정 등"></textarea>
+      <button class="btn primary" id="btnPrint" disabled>상담 기록지 출력 · PDF 저장</button>
+    </section>
+  </div>
+</main>
+
+<div id="print-sheet"></div>
+
+<script type="module">
+import { FaceLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+
+const WASM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
+const MODEL = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
+const TESS = FaceLandmarker.FACE_LANDMARKS_TESSELATION;
+
+const $ = id => document.getElementById(id);
+const stage = $("stage"), sctx = stage.getContext("2d");
+const video = document.createElement("video"); video.playsInline = true; video.muted = true;
+const srcCanvas = document.createElement("canvas"), srcCtx = srcCanvas.getContext("2d", {willReadFrequently:true});
+const outCanvas = document.createElement("canvas"), outCtx = outCanvas.getContext("2d");
+
+const S = { landmarker:null, runMode:"VIDEO", mode:"idle", lm:null, simLm:null, srcData:null,
+  sliders:{}, compare:false, split:.5, guides:true, mesh:true, lastReport:0, baseMetrics:null, simMetrics:null };
+
+/* ---------- 벡터 유틸 ---------- */
+const sub=(a,b)=>({x:a.x-b.x,y:a.y-b.y}), add=(a,b)=>({x:a.x+b.x,y:a.y+b.y}), mul=(a,k)=>({x:a.x*k,y:a.y*k});
+const dot=(a,b)=>a.x*b.x+a.y*b.y, len=a=>Math.hypot(a.x,a.y), norm=a=>mul(a,1/(len(a)||1)), dist=(a,b)=>len(sub(a,b));
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)), avg=arr=>arr.reduce((s,v)=>s+v,0)/arr.length;
+
+/* ---------- 얼굴 좌표계 ---------- */
+function frame(lm,W,H){
+  const p=i=>({x:lm[i].x*W,y:lm[i].y*H});
+  const a=p(234), b=p(454), top=p(10), bot=p(152);
+  const u=norm(sub(b,a)), v=norm(sub(bot,top)), n={x:v.y,y:-v.x};
+  const fw=dist(a,b);
+  const m0=mul(add(add(p(168),p(1)),add(p(152),p(10))),.25);
+  const t=i=>dot(sub(p(i),a),u), s=i=>dot(sub(p(i),top),v);
+  return {p,a,b,top,bot,u,v,n,fw,m0,t,s};
+}
+
+const PAIRS=[[33,263],[133,362],[159,386],[145,374],[70,300],[105,334],[107,336],[61,291],[129,358],
+  [234,454],[93,323],[132,361],[172,397],[150,379],[58,288],[50,280],[207,427]];
+
+function grade(dev){ return dev<=8?["균형","g"]:dev<=18?["약간 차이","w"]:["차이 큼","b"]; }
+const scoreOf=dev=>clamp(100-dev*2,0,100);
+
+/* 3D 정면 보정: 랜드마크의 깊이(z)를 이용해 얼굴 평면 좌표로 변환 → 고개가 조금 돌아가도 비율이 덜 왜곡됨 */
+function frontalize(lm,W,H){
+  const P=i=>[lm[i].x*W,lm[i].y*H,lm[i].z*W];
+  const d3=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]], dt3=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+  const n3=a=>{const l=Math.hypot(...a)||1;return a.map(x=>x/l);};
+  const a=P(234), u=n3(d3(P(454),a)), v0=d3(P(152),P(10)), k=dt3(v0,u), v=n3([v0[0]-u[0]*k,v0[1]-u[1]*k,v0[2]-u[2]*k]);
+  const pts=lm.map(q=>{const d=[q.x*W-a[0],q.y*H-a[1],q.z*W-a[2]];return{x:dt3(d,u),y:dt3(d,v),z:0};});
+  const deg=180/Math.PI;
+  return {pts,yaw:Math.asin(clamp(u[2],-1,1))*deg,pitch:Math.asin(clamp(-v[2],-1,1))*deg,roll:Math.atan2(u[1],u[0])*deg};
+}
+
+function computeMetrics(lm,W,H){
+  const FR=frontalize(lm,W,H);
+  const F=frame(FR.pts,1,1), {t,s,fw}=F;
+  const out=[];
+  // 1. 가로 5등분
+  const xs=[234,33,133,362,263,454].map(t), total=xs[5]-xs[0];
+  const segs=[1,2,3,4,5].map(k=>(xs[k]-xs[k-1])/total);
+  const fDev=avg(segs.map(x=>Math.abs(x-.2)/.2))*100;
+  out.push({key:"fifths",name:"가로 5등분",ideal:"각 20%",value:fDev,fmt:segs.map(x=>Math.round(x*100)).join(" · ")+"%",dev:fDev,segs,
+    desc:segs[2]>.22?"미간(눈 사이)이 넓은 편":segs[2]<.18?"미간(눈 사이)이 좁은 편":"얼굴 폭 대비 눈 배치가 고른 편"});
+  // 2. 중안부 : 하안부
+  const mid=s(2)-s(9), lower=s(152)-s(2), r1=lower/mid, d1=Math.abs(r1-1)*100;
+  out.push({key:"midLower",name:"중안부 : 하안부",ideal:"1 : 1",value:r1,fmt:"1 : "+r1.toFixed(2),dev:d1,
+    desc:r1>1.05?`하안부가 ${Math.round((r1-1)*100)}% 긴 편`:r1<.95?`중안부가 ${Math.round((1/r1-1)*100)}% 긴 편`:"중안부와 하안부 길이가 비슷"});
+  // 3. 하안부 내 인중 : 턱
+  const stom=(s(13)+s(14))/2, r2=(s(152)-stom)/(stom-s(2)), d2=Math.abs(r2/2-1)*100;
+  out.push({key:"lowerFace",name:"인중 : 입술~턱끝",ideal:"1 : 2",value:r2,fmt:"1 : "+r2.toFixed(2),dev:d2,
+    desc:r2<1.85?"인중 대비 턱 길이가 짧은 편":r2>2.15?"인중 대비 턱 길이가 긴 편":"인중과 턱 길이 비율이 기준에 가까움"});
+  // 4. 눈 사이 거리 / 눈 너비
+  const eyeW=avg([t(133)-t(33),t(263)-t(362)]), inter=t(362)-t(133), r3=inter/eyeW, d3=Math.abs(r3-1)*100;
+  out.push({key:"eyeSpacing",name:"미간 / 눈 가로 길이",ideal:"1.0",value:r3,fmt:r3.toFixed(2),dev:d3,
+    desc:r3>1.08?"눈 길이에 비해 미간이 넓은 편":r3<.92?"눈 길이에 비해 미간이 좁은 편":"눈 길이와 미간이 비슷"});
+  // 5. 코 폭 / 미간
+  const noseW=Math.abs(t(358)-t(129)), r4=noseW/inter, d4=Math.abs(r4-1)*100;
+  out.push({key:"noseWidth",name:"코 폭 / 미간",ideal:"1.0",value:r4,fmt:r4.toFixed(2),dev:d4,
+    desc:r4>1.08?"미간에 비해 콧볼이 넓은 편":r4<.92?"미간에 비해 콧볼이 좁은 편":"코 폭과 미간이 비슷"});
+  // 6. 입 너비 / 코 폭
+  const mouthW=Math.abs(t(291)-t(61)), r5=mouthW/noseW, d5=Math.abs(r5/1.55-1)*100;
+  out.push({key:"mouthNose",name:"입 너비 / 코 폭",ideal:"약 1.55",value:r5,fmt:r5.toFixed(2),dev:d5,
+    desc:r5<1.45?"코 폭에 비해 입이 작은 편":r5>1.65?"코 폭에 비해 입이 큰 편":"입과 코 폭 비율이 기준에 가까움"});
+  // 7. 좌우 대칭
+  const refl=q=>sub(q,mul(F.n,2*dot(sub(q,F.m0),F.n)));
+  const asym=avg(PAIRS.map(([l,r])=>dist(refl(F.p(l)),F.p(r))))/fw*100;
+  const symScore=clamp(100-asym*6,0,100);
+  out.push({key:"symmetry",name:"좌우 대칭도",ideal:"100점 만점",value:symScore,fmt:Math.round(symScore)+"점",dev:(100-symScore)/2,
+    desc:`좌우 대응점 평균 편차 ${asym.toFixed(1)}% (얼굴 폭 대비)`});
+  out.forEach(m=>{m.score=scoreOf(m.dev); m.grade=grade(m.dev);});
+  const overall=avg(out.map(m=>m.score));
+  const aspect=(s(152)-s(10))/fw;
+  const shape=aspect<1.18?"넓은 형":aspect<1.32?"계란형에 가까움":"긴 형";
+  return {list:out,overall,aspect,shape,yaw:FR.yaw,pitch:FR.pitch,roll:FR.roll};
+}
+
+/* ---------- 렌더링 ---------- */
+function mapPt(lm,i,W,H,mirror){ const x=lm[i].x*W; return {x:mirror?W-x:x,y:lm[i].y*H}; }
+
+function drawOverlay(ctx,lm,W,H,mirror){
+  const k=W/900;
+  if(S.mesh){
+    ctx.strokeStyle="rgba(255,255,255,.22)"; ctx.lineWidth=Math.max(.6,.7*k); ctx.beginPath();
+    for(const e of TESS){ const a=mapPt(lm,e.start,W,H,mirror), b=mapPt(lm,e.end,W,H,mirror); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); }
+    ctx.stroke();
+  }
+  if(S.guides){
+    const F=frame(lm,W,H);
+    const P=q=>mirror?{x:W-q.x,y:q.y}:q;
+    const line=(a,b,c,w=1.6,dash=[])=>{ctx.strokeStyle=c;ctx.lineWidth=w*k;ctx.setLineDash(dash.map(d=>d*k));ctx.beginPath();const A=P(a),B=P(b);ctx.moveTo(A.x,A.y);ctx.lineTo(B.x,B.y);ctx.stroke();ctx.setLineDash([]);};
+    const span=F.s(152)-F.s(10);
+    // 세로 5등분 선
+    for(const i of [234,33,133,362,263,454]){
+      const base=add(F.a,mul(F.u,F.t(i)));
+      const p0=add(base,mul(F.v,dot(sub(F.top,F.a),F.v)-span*.05)), p1=add(p0,mul(F.v,span*1.1));
+      line(p0,p1,"rgba(240,170,120,.85)",1.4,[6,5]);
+    }
+    // 가로 기준선: 미간, 코밑, 턱끝
+    for(const [i,c] of [[9,"#9fd3c7"],[2,"#9fd3c7"],[152,"#9fd3c7"]]){
+      const base=add(F.top,mul(F.v,F.s(i)));
+      const c0=add(base,mul(F.u,dot(sub(F.a,F.top),F.u)-F.fw*.08)), c1=add(c0,mul(F.u,F.fw*1.16));
+      line(c0,c1,c,1.6);
+    }
+    // 정중선
+    line(add(F.m0,mul(F.v,-span*.62)),add(F.m0,mul(F.v,span*.62)),"rgba(255,255,255,.6)",1.2,[3,4]);
+    ctx.fillStyle="#f0aa78";
+    for(const i of [9,2,13,152,33,133,362,263,129,358,61,291]){ const q=mapPt(lm,i,W,H,mirror); ctx.beginPath(); ctx.arc(q.x,q.y,3.2*k,0,7); ctx.fill(); }
+  }
+}
+
+function sizeStage(W,H){ if(stage.width!==W||stage.height!==H){ stage.width=W; stage.height=H; } }
+
+function renderStill(){
+  const W=srcCanvas.width,H=srcCanvas.height; sizeStage(W,H);
+  const simOn=hasSim();
+  if(S.compare && simOn){
+    const sx=Math.round(W*S.split);
+    sctx.drawImage(srcCanvas,0,0);
+    sctx.drawImage(outCanvas,sx,0,W-sx,H,sx,0,W-sx,H);
+    sctx.fillStyle="#fff"; sctx.fillRect(sx-1.5,0,3,H);
+    sctx.beginPath(); sctx.arc(sx,H/2,14*W/900,0,7); sctx.fill();
+    sctx.fillStyle="#1b1916"; sctx.font=`700 ${14*W/900}px Pretendard`; sctx.textAlign="center"; sctx.textBaseline="middle"; sctx.fillText("⇆",sx,H/2+1);
+    $("tagL").style.display=$("tagR").style.display="block";
+  } else {
+    sctx.drawImage(simOn?outCanvas:srcCanvas,0,0);
+    if(S.lm) drawOverlay(sctx,simOn?S.simLm:S.lm,W,H,false);
+    $("tagL").style.display="none"; $("tagR").style.display=simOn?"block":"none";
+  }
+}
+
+/* ---------- 리포트 ---------- */
+const colorOf=c=>({g:"var(--good)",w:"var(--warn)",b:"var(--bad)"}[c]);
+function renderReport(base,sim){
+  const cur=sim||base;
+  const sc=Math.round(cur.overall);
+  $("scoreNum").textContent=sc;
+  $("ringFg").setAttribute("stroke-dashoffset",276.5*(1-sc/100));
+  let txt=`측정 지표 ${base.list.length}개를 미적 비율 기준과 비교한 참고 점수입니다. <span style="font-size:11.5px">(3D 정면 보정 적용 · 고개 각도 ${Math.round(Math.abs(base.yaw))}°)</span>`;
+  if(sim){ const d=Math.round(sim.overall-base.overall); txt=`시뮬레이션 적용 시 <span class="delta" style="color:${d>=0?"var(--good)":"var(--bad)"}">${d>=0?"+":""}${d}점</span> (현재 ${Math.round(base.overall)}점)`; }
+  $("scoreText").innerHTML=txt;
+  $("faceShape").innerHTML=`얼굴 길이 지수 <b>${cur.aspect.toFixed(2)}</b> · ${cur.shape} <span style="font-size:11.5px">(이마 상단 기준 근사값)</span>`;
+  $("metrics").innerHTML=base.list.map((m,i)=>{
+    const s=sim?sim.list[i]:null, show=s||m;
+    const changed=s && Math.abs(s.score-m.score)>=.5;
+    const fifths=m.key==="fifths"?`<div class="fifths">${show.segs.map((x,j)=>`<div style="width:${x*100}%;background:${["#c9a98f","#b4532a","#7a736a","#b4532a","#c9a98f"][j]}">${Math.round(x*100)}</div>`).join("")}</div>`:
+      `<div class="bar"><i style="width:${show.score}%;background:${colorOf(show.grade[1])}"></i></div>`;
+    return `<li class="metric"><div class="row"><span class="name">${m.name}</span><span class="pill ${show.grade[1]}">${show.grade[0]}</span>
+      <span class="val">${changed?`<s style="color:var(--muted);font-weight:500">${m.fmt}</s> <span class="after">${s.fmt}</span>`:show.fmt}</span></div>
+      <div class="ideal">기준 ${m.ideal}</div>${fifths}<div class="desc">${show.desc}</div></li>`;
+  }).join("");
+  const top=[...cur.list].sort((a,b)=>b.dev-a.dev).filter(m=>m.dev>8).slice(0,3);
+  $("points").innerHTML=top.length?top.map(m=>`<li><b>${m.name}</b> — ${m.desc} (기준 ${m.ideal}, 현재 ${m.fmt})</li>`).join("")
+    :`<li>주요 지표가 모두 기준 범위 안에 있습니다. 고객이 원하는 방향 중심으로 상담하세요.</li>`;
+}
+
+/* ---------- 3D 메쉬 뷰어 ---------- */
+const m3=$("mesh3d"), m3c=m3.getContext("2d");
+const V3={rx:-.08,ry:0,drag:null,auto:true,t:0};
+m3.addEventListener("pointerdown",e=>{V3.drag={x:e.clientX,y:e.clientY,rx:V3.rx,ry:V3.ry};V3.auto=false;m3.setPointerCapture(e.pointerId);});
+m3.addEventListener("pointermove",e=>{if(!V3.drag)return;V3.ry=V3.drag.ry+(e.clientX-V3.drag.x)*.01;V3.rx=clamp(V3.drag.rx-(e.clientY-V3.drag.y)*.01,-1.2,1.2);});
+m3.addEventListener("pointerup",()=>{V3.drag=null;});
+m3.addEventListener("dblclick",()=>{V3.auto=true;});
+function draw3D(){
+  const dpr=devicePixelRatio||1, w=m3.clientWidth, h=m3.clientHeight;
+  if(m3.width!==w*dpr){m3.width=w*dpr;m3.height=h*dpr;}
+  m3c.setTransform(dpr,0,0,dpr,0,0); m3c.clearRect(0,0,w,h);
+  const lm=(S.mode==="still"&&hasSim())?S.simLm:S.lm;
+  if(!lm){ m3c.fillStyle="#7a736a"; m3c.font="13px Pretendard"; m3c.textAlign="center"; m3c.fillText("얼굴이 인식되면 3D 메쉬가 표시됩니다",w/2,h/2); return; }
+  const W=S.mode==="live"?video.videoWidth:srcCanvas.width, H=S.mode==="live"?video.videoHeight:srcCanvas.height;
+  if(V3.auto){V3.t+=.012;V3.ry=Math.sin(V3.t)*.7;}
+  let cx=0,cy=0,cz=0; const pts=lm.map(q=>({x:q.x*W,y:q.y*H,z:q.z*W}));
+  pts.forEach(q=>{cx+=q.x;cy+=q.y;cz+=q.z;}); cx/=pts.length;cy/=pts.length;cz/=pts.length;
+  const fw=Math.hypot(pts[454].x-pts[234].x,pts[454].y-pts[234].y)||1, sc=Math.min(w,h)*.62/fw;
+  const cyR=Math.cos(V3.ry),syR=Math.sin(V3.ry),cxR=Math.cos(V3.rx),sxR=Math.sin(V3.rx);
+  const P=pts.map(q=>{const x=(q.x-cx)*sc,y=(q.y-cy)*sc,z=(q.z-cz)*sc;const x1=x*cyR+z*syR,z1=-x*syR+z*cyR;const y1=y*cxR-z1*sxR,z2=y*sxR+z1*cxR;return{x:w/2+x1,y:h/2+y1,z:z2};});
+  let zmin=1e9,zmax=-1e9; P.forEach(q=>{zmin=Math.min(zmin,q.z);zmax=Math.max(zmax,q.z);});
+  m3c.lineWidth=.6;
+  for(const e of TESS){const a=P[e.start],b=P[e.end];const d=1-((a.z+b.z)/2-zmin)/(zmax-zmin||1);
+    m3c.strokeStyle=`rgba(${Math.round(150+105*d)},${Math.round(110+60*d)},${Math.round(80+20*d)},${.25+.6*d})`;
+    m3c.beginPath();m3c.moveTo(a.x,a.y);m3c.lineTo(b.x,b.y);m3c.stroke();}
+}
+
+/* ---------- 변화 시뮬레이션 ---------- */
+const SLIDERS=[
+  {key:"nose",name:"콧볼 축소",min:0,max:100,unit:"%",tip:"콧볼 폭을 좁힌 모습"},
+  {key:"eyes",name:"눈매 확대",min:0,max:100,unit:"%",tip:"눈 크기를 키운 모습"},
+  {key:"chin",name:"턱끝 길이",min:-100,max:100,unit:"",tip:"– 짧게 / + 길게"},
+  {key:"jaw",name:"턱선 갸름하게",min:0,max:100,unit:"%",tip:"사각턱 부위를 안쪽으로"},
+  {key:"cheek",name:"광대 축소",min:0,max:100,unit:"%",tip:"앞·옆 광대를 안쪽으로"},
+  {key:"lips",name:"입술 볼륨",min:-100,max:100,unit:"",tip:"– 얇게 / + 도톰하게"},
+];
+SLIDERS.forEach(d=>S.sliders[d.key]=0);
+$("sliders").innerHTML=SLIDERS.map(d=>`<div class="slider"><label>${d.name}<span id="v_${d.key}">0</span></label>
+  <input type="range" id="s_${d.key}" min="${d.min}" max="${d.max}" value="0" step="1"><small>${d.tip}</small></div>`).join("");
+SLIDERS.forEach(d=>$("s_"+d.key).addEventListener("input",e=>{S.sliders[d.key]=+e.target.value;$("v_"+d.key).textContent=(+e.target.value>0&&d.min<0?"+":"")+e.target.value;scheduleSim();}));
+$("btnSimReset").onclick=()=>{SLIDERS.forEach(d=>{S.sliders[d.key]=0;$("s_"+d.key).value=0;$("v_"+d.key).textContent="0";});scheduleSim();};
+const hasSim=()=>Object.values(S.sliders).some(v=>v!==0);
+
+function buildHandles(lm,W,H){
+  const F=frame(lm,W,H), fw=F.fw, sl=S.sliders, hs=[];
+  const inward=(i,amt,sigma)=>{const q=F.p(i);const side=Math.sign(dot(sub(q,F.m0),F.n));const tv=mul(F.n,-side*amt);hs.push({c:q,t:tv,r:sigma});};
+  const along=(i,amt,sigma)=>hs.push({c:F.p(i),t:mul(F.v,amt),r:sigma});
+  if(sl.nose){const a=sl.nose/100*.03*fw;[129,358,64,294].forEach(i=>inward(i,a,.055*fw));}
+  if(sl.eyes){const s=sl.eyes/100*.14;
+    for(const ids of [[33,133,159,145],[263,362,386,374]]){const c=mul(ids.map(F.p).reduce(add),.25);const ew=dist(F.p(ids[0]),F.p(ids[1]));hs.push({c,s,r:ew*.75});}}
+  if(sl.chin){const a=sl.chin/100*.045*fw;along(152,a,.11*fw);along(148,a*.7,.08*fw);along(377,a*.7,.08*fw);}
+  if(sl.jaw){const a=sl.jaw/100*.04*fw;[172,397,136,365].forEach(i=>inward(i,a,.09*fw));[150,379].forEach(i=>inward(i,a*.7,.07*fw));}
+  if(sl.cheek){const a=sl.cheek/100*.03*fw;[123,352,116,345].forEach(i=>inward(i,a,.08*fw));}
+  if(sl.lips){const a=sl.lips/100*.014*fw;along(0,-a,.035*fw);along(17,a,.035*fw);}
+  return hs;
+}
+function displace(px,py,hs){
+  let dx=0,dy=0;
+  for(const h of hs){const ox=px-h.c.x,oy=py-h.c.y,d2=ox*ox+oy*oy,r2=h.r*h.r;if(d2>9*r2)continue;const w=Math.exp(-d2/(2*r2));
+    if(h.s!==undefined){dx+=w*h.s*ox;dy+=w*h.s*oy;}else{dx+=w*h.t.x;dy+=w*h.t.y;}}
+  return [dx,dy];
+}
+function warp(){
+  const W=srcCanvas.width,H=srcCanvas.height, src=S.srcData.data;
+  const hs=buildHandles(S.lm,W,H);
+  const out=new ImageData(new Uint8ClampedArray(src),W,H), o=out.data;
+  // 변형이 닿는 영역만 계산
+  let x0=W,y0=H,x1=0,y1=0; for(const h of hs){const m=3*h.r+20;x0=Math.min(x0,h.c.x-m);y0=Math.min(y0,h.c.y-m);x1=Math.max(x1,h.c.x+m);y1=Math.max(y1,h.c.y+m);}
+  x0=clamp(x0|0,0,W-1);y0=clamp(y0|0,0,H-1);x1=clamp(x1|0,0,W-1);y1=clamp(y1|0,0,H-1);
+  for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
+    const [dx,dy]=displace(x,y,hs); if(dx===0&&dy===0)continue;
+    let sx=clamp(x-dx,0,W-1.001), sy=clamp(y-dy,0,H-1.001);
+    const ix=sx|0,iy=sy|0,fx=sx-ix,fy=sy-iy,i00=(iy*W+ix)*4,i10=i00+4,i01=i00+W*4,i11=i01+4,j=(y*W+x)*4;
+    for(let c=0;c<3;c++) o[j+c]=(src[i00+c]*(1-fx)+src[i10+c]*fx)*(1-fy)+(src[i01+c]*(1-fx)+src[i11+c]*fx)*fy;
+  }
+  outCtx.putImageData(out,0,0);
+  // 랜드마크도 같은 변형을 적용해 '시뮬레이션 후' 비율을 계산
+  S.simLm=S.lm.map(q=>{const [dx,dy]=displace(q.x*W,q.y*H,hs);return{x:(q.x*W+dx)/W,y:(q.y*H+dy)/H,z:q.z};});
+}
+let simQueued=false;
+function scheduleSim(){ if(simQueued||S.mode!=="still")return; simQueued=true; requestAnimationFrame(()=>{simQueued=false;
+  if(hasSim()){warp();S.simMetrics=computeMetrics(S.simLm,srcCanvas.width,srcCanvas.height);}else{S.simLm=null;S.simMetrics=null;}
+  renderStill(); renderReport(S.baseMetrics,S.simMetrics); setStep(hasSim()?3:2); }); }
+
+/* ---------- 비교 슬라이더 드래그 ---------- */
+let dragSplit=false;
+const splitFromEvent=e=>{const r=stage.getBoundingClientRect();S.split=clamp((e.clientX-r.left)/r.width,.02,.98);renderStill();};
+stage.addEventListener("pointerdown",e=>{if(S.mode==="still"&&S.compare){dragSplit=true;stage.setPointerCapture(e.pointerId);splitFromEvent(e);}});
+stage.addEventListener("pointermove",e=>{if(dragSplit)splitFromEvent(e);});
+stage.addEventListener("pointerup",()=>dragSplit=false);
+
+/* ---------- 상태 / 단계 ---------- */
+function setStep(n){ document.querySelectorAll(".step").forEach(el=>{const s=+el.dataset.s;el.classList.toggle("on",s===n);el.classList.toggle("done",s<n);}); }
+function setMode(m,label){ S.mode=m; $("modeLabel").textContent=label;
+  $("btnShot").disabled=m!=="live"; $("btnRetake").disabled=m!=="still";
+  $("simCard").classList.toggle("locked",m!=="still"); $("btnPrint").disabled=m!=="still";
+  $("simHint").textContent=m==="still"?"슬라이더를 움직이면 사진과 비율 수치가 함께 바뀝니다":"먼저 ‘촬영 · 분석 고정’을 눌러 주세요"; }
+function hint(msg){ const h=$("hint"); h.textContent=msg||""; h.style.display=msg?"block":"none"; }
+
+async function setRunMode(m){ if(S.runMode!==m){ await S.landmarker.setOptions({runningMode:m}); S.runMode=m; } }
+
+/* ---------- 실시간 카메라 ---------- */
+let stream=null, lastTs=-1;
+async function startCam(){
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user",width:{ideal:1280},height:{ideal:960}},audio:false});
+  }catch(err){ $("status").textContent="카메라를 사용할 수 없습니다: "+err.message+" — ‘사진 불러오기’로도 데모할 수 있어요."; return; }
+  video.srcObject=stream; await video.play();
+  await setRunMode("VIDEO");
+  S.lm=null; S.simLm=null; resetSliders(); $("empty").style.display="none";
+  setMode("live","실시간 인식 중 (거울 모드)"); setStep(1);
+  requestAnimationFrame(loop);
+}
+function stopCam(){ if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;} }
+function smooth(prev,next,a=.4){ if(!prev)return next.map(q=>({x:q.x,y:q.y,z:q.z})); return next.map((q,i)=>({x:prev[i].x+(q.x-prev[i].x)*a,y:prev[i].y+(q.y-prev[i].y)*a,z:prev[i].z+(q.z-prev[i].z)*a})); }
+function loop(){
+  if(S.mode!=="live")return;
+  const W=video.videoWidth,H=video.videoHeight;
+  if(W){
+    sizeStage(W,H);
+    const ts=performance.now(); let res=null;
+    if(ts!==lastTs){ res=S.landmarker.detectForVideo(video,ts); lastTs=ts; }
+    sctx.save(); sctx.translate(W,0); sctx.scale(-1,1); sctx.drawImage(video,0,0); sctx.restore();
+    if(res&&res.faceLandmarks.length){
+      S.lm=smooth(S.lm,res.faceLandmarks[0]);
+      drawOverlay(sctx,S.lm,W,H,true);
+      const met=computeMetrics(S.lm,W,H);
+      hint(Math.abs(met.yaw)>20?"고개가 많이 돌아가 있어요 · 정면을 봐 주세요":Math.abs(met.pitch)>20?"고개를 너무 숙이거나 들었어요":"");
+      if(ts-S.lastReport>300){ renderReport(met,null); S.lastReport=ts; setStep(2); }
+    } else if(res){ hint("얼굴을 화면 가운데에 맞춰 주세요"); }
+  }
+  requestAnimationFrame(loop);
+}
+
+/* ---------- 촬영 · 사진 고정 ---------- */
+async function analyzeStill(){
+  await setRunMode("IMAGE");
+  const res=S.landmarker.detect(srcCanvas);
+  if(!res.faceLandmarks.length){ hint("얼굴을 찾지 못했어요 · 정면 사진으로 다시 시도해 주세요"); return false; }
+  S.lm=res.faceLandmarks[0];
+  S.srcData=srcCtx.getImageData(0,0,srcCanvas.width,srcCanvas.height);
+  outCanvas.width=srcCanvas.width; outCanvas.height=srcCanvas.height;
+  S.baseMetrics=computeMetrics(S.lm,srcCanvas.width,srcCanvas.height); S.simMetrics=null; S.simLm=null;
+  const met=S.baseMetrics;
+  hint(Math.abs(met.yaw)>20?`측면 각도(${Math.round(Math.abs(met.yaw))}°)가 커서 3D 보정 후에도 오차가 있을 수 있어요`:"");
+  setMode("still","분석 고정됨"); resetSliders(); renderStill(); renderReport(met,null); setStep(2);
+  return true;
+}
+function resetSliders(){ SLIDERS.forEach(d=>{S.sliders[d.key]=0;const el=$("s_"+d.key);if(el){el.value=0;$("v_"+d.key).textContent="0";}}); }
+async function shoot(){
+  const W=video.videoWidth,H=video.videoHeight; srcCanvas.width=W; srcCanvas.height=H;
+  srcCtx.drawImage(video,0,0); S.mode="busy"; stopCam();
+  if(!(await analyzeStill())) setMode("idle","얼굴 인식 실패");
+}
+async function loadImage(src){
+  const img=new Image(); img.crossOrigin="anonymous";
+  await new Promise((ok,no)=>{img.onload=ok;img.onerror=()=>no(new Error("이미지를 불러오지 못했습니다"));img.src=src;});
+  const sc=Math.min(1,1280/Math.max(img.width,img.height));
+  srcCanvas.width=Math.round(img.width*sc); srcCanvas.height=Math.round(img.height*sc);
+  srcCtx.drawImage(img,0,0,srcCanvas.width,srcCanvas.height);
+  stopCam(); S.mode="busy"; $("empty").style.display="none";
+  if(!(await analyzeStill())){ sizeStage(srcCanvas.width,srcCanvas.height); sctx.drawImage(srcCanvas,0,0); setMode("idle","얼굴 인식 실패"); }
+}
+
+/* ---------- 상담 기록지 ---------- */
+function printSheet(){
+  const name=$("memoName").value||"(미입력)", memo=$("memoText").value||"";
+  const W=srcCanvas.width,H=srcCanvas.height, tmp=document.createElement("canvas"); tmp.width=W; tmp.height=H; const tc=tmp.getContext("2d");
+  tc.drawImage(srcCanvas,0,0); drawOverlayTo(tc,S.lm,W,H); const beforeUrl=tmp.toDataURL("image/jpeg",.9);
+  let afterUrl=null; if(hasSim()){ tc.drawImage(outCanvas,0,0); afterUrl=tmp.toDataURL("image/jpeg",.9); }
+  const B=S.baseMetrics, A=S.simMetrics;
+  const rows=B.list.map((m,i)=>`<tr><td>${m.name}</td><td>${m.ideal}</td><td>${m.fmt}</td>${A?`<td>${A.list[i].fmt}</td>`:""}<td>${m.desc}</td></tr>`).join("");
+  const simTxt=hasSim()?SLIDERS.filter(d=>S.sliders[d.key]).map(d=>`${d.name} ${S.sliders[d.key]>0&&d.min<0?"+":""}${S.sliders[d.key]}`).join(", "):"적용 안 함";
+  $("print-sheet").innerHTML=`<h1>얼굴 비율 상담 기록지</h1>
+    <div>고객: <b>${esc(name)}</b> · 작성일 ${new Date().toLocaleDateString("ko-KR")} · 비율 조화도 ${Math.round(B.overall)}점${A?` → 시뮬레이션 ${Math.round(A.overall)}점`:""}</div>
+    <div class="imgs"><figure><img src="${beforeUrl}"><figcaption>현재 (측정선 표시)</figcaption></figure>${afterUrl?`<figure><img src="${afterUrl}"><figcaption>시뮬레이션 예시</figcaption></figure>`:""}</div>
+    <table><tr><th>지표</th><th>기준</th><th>현재</th>${A?"<th>시뮬레이션</th>":""}<th>설명</th></tr>${rows}</table>
+    <div>시뮬레이션 설정: ${simTxt}</div><h3 style="margin:5mm 0 2mm;font-size:14px">상담 메모</h3><div class="note">${esc(memo)}</div>
+    <div class="foot">본 기록지는 얼굴 비율 측정 결과를 상담에 참고하기 위한 자료로, 의학적 진단이 아닙니다. 시뮬레이션 이미지는 사진 변형 예시이며 실제 시술 결과를 보장하지 않습니다. 시술 여부와 방법은 의료진이 판단합니다.</div>`;
+  setStep(4); window.print();
+}
+function drawOverlayTo(ctx,lm,W,H){ const g=S.guides,m=S.mesh; S.guides=true; S.mesh=false; drawOverlay(ctx,lm,W,H,false); S.guides=g; S.mesh=m; }
+const esc=s=>s.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+/* ---------- 이벤트 ---------- */
+$("btnCam").onclick=startCam;
+$("btnFile").onclick=()=>$("file").click();
+$("file").onchange=e=>{const f=e.target.files[0]; if(!f)return; const url=URL.createObjectURL(f); loadImage(url).catch(err=>$("status").textContent=err.message); e.target.value="";};
+$("btnShot").onclick=shoot;
+$("btnRetake").onclick=startCam;
+$("btnPrint").onclick=printSheet;
+$("tGuides").onchange=e=>{S.guides=e.target.checked; if(S.mode==="still")renderStill();};
+$("tMesh").onchange=e=>{S.mesh=e.target.checked; if(S.mode==="still")renderStill();};
+$("tCompare").onchange=e=>{S.compare=e.target.checked; if(S.mode==="still")renderStill();};
+(function anim(){ draw3D(); requestAnimationFrame(anim); })();
+
+/* ---------- 초기화 ---------- */
+(async()=>{
+  try{
+    const fileset=await FilesetResolver.forVisionTasks(WASM);
+    const opts=d=>({baseOptions:{modelAssetPath:MODEL,delegate:d},runningMode:"VIDEO",numFaces:1,outputFacialTransformationMatrixes:false});
+    try{ S.landmarker=await FaceLandmarker.createFromOptions(fileset,opts("GPU")); }
+    catch{ S.landmarker=await FaceLandmarker.createFromOptions(fileset,opts("CPU")); }
+    $("btnCam").disabled=$("btnFile").disabled=false;
+    $("empty").innerHTML="<b>카메라를 시작하거나 정면 사진을 불러오세요</b><span>정면 · 무표정 · 이마와 턱선이 보이는 사진이 가장 정확합니다.</span>";
+  }catch(err){
+    $("empty").innerHTML=`<b>모델을 불러오지 못했습니다</b><span>${err.message}<br>인터넷 연결을 확인해 주세요.</span>`;
+  }
+})();
+</script>
+</body>
+</html>
