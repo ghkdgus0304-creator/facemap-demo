@@ -61,6 +61,7 @@
   .chip i{display:block;font-style:normal;font-size:11px;font-weight:500;margin-top:2px}
   .chip.ok{border-color:#bfe0cf;background:#eef7f2;color:var(--good)}
   .chip.warn{border-color:#ecd9a8;background:#fbf5e6;color:var(--warn)}
+  .seg.full{display:flex;margin-bottom:16px}.seg.full button{flex:1;min-height:40px}
   .actions{display:flex;flex-direction:column;gap:6px}
   .actions .row{display:flex;justify-content:center;gap:14px}
   .score{display:flex;align-items:center;gap:18px;margin-bottom:16px}
@@ -167,6 +168,7 @@
     <div>
       <div class="viewer v-side" id="slot-scan"><div class="vempty" id="scanEmpty">스캔하면 3D 얼굴이 실시간으로 만들어집니다</div><div class="vnote" id="scanNote"></div></div>
       <div class="panel" style="margin-top:16px">
+        <div class="seg full" id="camSeg"><button data-f="environment" class="on">후면 · 상담실장 촬영</button><button data-f="user">전면 · 셀프 촬영</button></div>
         <div class="pct"><b id="pct">0%</b><span id="pctMsg">스캔 준비</span></div>
         <div class="track"><i id="track"></i></div>
         <div class="chips" id="chips"></div>
@@ -174,7 +176,7 @@
           <button class="btn primary block" id="btnScan" disabled>스캔 시작</button>
           <div class="row"><button class="link" id="btnPhotos">사진으로 스캔</button><button class="link" id="btnReset" hidden>처음부터 다시</button></div>
         </div>
-        <p class="fine">정면을 본 뒤 고개를 천천히 원을 그리듯 돌려 주세요. 링이 모두 채워지면 자동으로 분석 화면으로 넘어갑니다. 영상은 이 기기 안에서만 처리되고 서버로 전송되지 않습니다.</p>
+        <p class="fine" id="scanFine"></p>
       </div>
     </div>
   </div>
@@ -404,8 +406,9 @@ const scored=l=>(l||[]).filter(m=>m.score!=null);
 const overallOf=(...ls)=>{const a=ls.flatMap(scored);return a.length?avg(a.map(m=>m.score)):null;};
 
 /* ================= 상태 ================= */
-const S={landmarker:null,runMode:"VIDEO",page:"scan",live:false,kf:{front:null,sec:Array(SECT).fill(null)},
+const S={landmarker:null,runMode:"VIDEO",page:"scan",facing:"environment",live:false,kf:{front:null,sec:Array(SECT).fill(null)},
   lm:null,prevRaw:null,pose:null,analysis:null,sim:{},cmp:"pair",group:"front",frameNo:0};
+const mirrorOn=()=>S.facing==="user";
 const allKF=()=>[S.kf.front,...S.kf.sec].filter(Boolean);
 const coverage=()=>(S.kf.front?1:0)+S.kf.sec.filter(Boolean).length;
 const VIEWDEF={front:{name:"정면",ok:p=>Math.abs(p.yaw)<8&&Math.abs(p.pitch)<10},left:{name:"왼쪽",ok:p=>p.yaw<=-25},right:{name:"오른쪽",ok:p=>p.yaw>=25},below:{name:"아래",ok:p=>p.pitch>=15}};
@@ -452,7 +455,7 @@ const clayMat=new THREE.MeshStandardMaterial({color:0xdcbca6,roughness:.55,metal
 const wireMat=new THREE.MeshBasicMaterial({color:0xf0aa78,wireframe:true,transparent:true,opacity:.5});
 new ResizeObserver(()=>{const w=cv.clientWidth,h=cv.clientHeight;if(!w||!h)return;renderer.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();}).observe(cv);
 renderer.setAnimationLoop(()=>{
-  if(V3.follow&&S.pose){ V3.ry+=(S.pose.yaw/DEG-V3.ry)*.25; /* 거울 모델(scale.x=-1)이라 yaw 부호 그대로 */ V3.rx+=(-S.pose.pitch/DEG-V3.rx)*.25; }
+  if(V3.follow&&S.pose){ V3.ry+=(S.pose.yaw/DEG-V3.ry)*.25; /* 전면(거울, scale.x=-1)·후면(scale.x=1) 모두 ry=yaw */ V3.rx+=(-S.pose.pitch/DEG-V3.rx)*.25; }
   else if(V3.auto){ V3.t+=.01; V3.ry=Math.sin(V3.t)*.8; V3.rx=Math.sin(V3.t*.6)*.06; }
   V3.pivots.forEach(p=>p.rotation.set(V3.rx,V3.ry,0));
   cam.position.z+=(V3.zoom-cam.position.z)*.2;
@@ -544,8 +547,9 @@ function viewCanvas(key){ const V=S.analysis.V[key], c=document.createElement("c
 const stage=$("stage"), sctx=stage.getContext("2d");
 const video=document.createElement("video"); video.playsInline=true; video.muted=true;
 let stream=null, lastTs=-1, videoTex=null;
-/* 거울 화면 기준으로 고개가 향한 방향 → 12구역 */
-const secOf=p=>{const a=(Math.atan2(-p.pitch,-p.yaw)+Math.PI*2)%(Math.PI*2);return Math.floor((a+Math.PI/SECT)/(Math.PI*2/SECT))%SECT;};
+/* 카메라 원본 화면 기준으로 얼굴이 향한 방향 → 12구역 (전면 모드 화면에선 좌우만 뒤집어 그림) */
+const secOf=p=>{const a=(Math.atan2(-p.pitch,p.yaw)+Math.PI*2)%(Math.PI*2);return Math.floor((a+Math.PI/SECT)/(Math.PI*2/SECT))%SECT;};
+const scrAng=a=>mirrorOn()?Math.PI-a:a;
 async function setRunMode(m){ if(S.runMode!==m){ await S.landmarker.setOptions({runningMode:m}); S.runMode=m; } }
 function makeKF(src,lm,pose,score){
   const sw=src.videoWidth||src.width, sh=src.videoHeight||src.height, sc=Math.min(1,720/Math.max(sw,sh)), W=Math.round(sw*sc), H=Math.round(sh*sc);
@@ -565,31 +569,48 @@ function consider(src,lm,pose,force){
   return true;
 }
 async function startScan(){
-  try{ stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user",width:{ideal:1280},height:{ideal:960}},audio:false}); }
+  try{ stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:S.facing},width:{ideal:1280},height:{ideal:960}},audio:false}); }
   catch(err){ toast("카메라를 쓸 수 없어요: "+err.message+" · ‘사진으로 스캔’을 이용해 주세요"); return; }
-  video.srcObject=stream; await video.play(); await setRunMode("VIDEO");
+  video.srcObject=stream; await video.play(); await setRunMode("VIDEO"); await tryZoom();
   if(!videoTex){videoTex=new THREE.VideoTexture(video);videoTex.colorSpace=THREE.SRGBColorSpace;}
   S.live=true; S.lm=null; S.prevRaw=null; $("empty").style.display="none";
-  mount("slot-scan"); root.scale.x=-1; V3.follow=true; V3.auto=false;
+  mount("slot-scan"); root.scale.x=mirrorOn()?-1:1; V3.follow=true; V3.auto=false;
   updateScanUI(); requestAnimationFrame(loop);
+}
+/* 후면 카메라: 기기가 지원하면 2배 줌 → 멀리서 찍어 원근 왜곡 감소 */
+async function tryZoom(){
+  S.zoom=null; const tr=stream?.getVideoTracks()[0], cap=tr?.getCapabilities?.();
+  if(S.facing!=="environment"||!cap?.zoom) return;
+  const z=Math.min(2,cap.zoom.max); if(z<=1) return;
+  try{ await tr.applyConstraints({advanced:[{zoom:z}]}); S.zoom=z; }catch{}
 }
 function stopScan(){ if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;} S.live=false; S.pose=null; V3.follow=false; hint(""); }
 function smooth(prev,next,a=.45){ if(!prev)return next.map(q=>({x:q.x,y:q.y,z:q.z})); return next.map((q,i)=>({x:prev[i].x+(q.x-prev[i].x)*a,y:prev[i].y+(q.y-prev[i].y)*a,z:prev[i].z+(q.z-prev[i].z)*a})); }
+function drawFrame(src,W,H){ if(mirrorOn()){ sctx.save(); sctx.translate(W,0); sctx.scale(-1,1); sctx.drawImage(src,0,0,W,H); sctx.restore(); } else sctx.drawImage(src,0,0,W,H); }
+/* 얼굴 폭이 화면 폭에서 차지하는 비율로 거리 판단 */
+function distanceHint(r){
+  if(S.facing==="environment"){
+    if(r>.55) return {msg:`너무 가까워요 · 1m 정도 떨어져 ${S.zoom?"촬영해":"줌을 2배로 맞춰"} 주세요`,block:true};
+    if(r<.14) return {msg:"조금 더 가까이 다가가 주세요",block:true};
+  } else if(r>.72) return {msg:"폰을 조금 더 멀리 들어 주세요",block:false};
+  return null;
+}
 function loop(){
   if(!S.live) return;
   const W=video.videoWidth,H=video.videoHeight, now=performance.now();
   if(W){
     if(stage.width!==W||stage.height!==H){stage.width=W;stage.height=H;}
     let res=null; if(now>lastTs){res=S.landmarker.detectForVideo(video,now);lastTs=now;}
-    sctx.save(); sctx.translate(W,0); sctx.scale(-1,1); sctx.drawImage(video,0,0); sctx.restore();
+    drawFrame(video,W,H);
     if(res&&res.faceLandmarks.length){
       const raw=res.faceLandmarks[0]; S.lm=smooth(S.lm,raw);
       const pose=frontalize(raw,W,H); S.pose=frontalize(S.lm,W,H);
       const fwPx=Math.hypot((raw[454].x-raw[234].x)*W,(raw[454].y-raw[234].y)*H)||1;
       const vel=S.prevRaw?avg(ALIGN.map(i=>Math.hypot((raw[i].x-S.prevRaw[i].x)*W,(raw[i].y-S.prevRaw[i].y)*H)))/fwPx:1; S.prevRaw=raw;
-      drawMesh2D(sctx,S.lm,W,H,true,.14); drawRing(S.lm,W,H,S.pose);
-      if(vel<.012&&consider(video,raw,pose,false)){ flash(); onKeyframes(); }
-      hint(!S.kf.front?"정면을 바라봐 주세요":nextHint());
+      const dh=distanceHint(fwPx/W);
+      drawMesh2D(sctx,S.lm,W,H,mirrorOn(),.14); drawRing(S.lm,W,H,S.pose);
+      if(!dh?.block&&vel<.012&&consider(video,raw,pose,false)){ flash(); onKeyframes(); }
+      hint(dh?dh.msg:!S.kf.front?(S.facing==="environment"?"고객이 카메라 정면을 보게 해 주세요":"정면을 바라봐 주세요"):nextHint());
       if(!allKF().length&&++S.frameNo%3===0) liveModel(S.lm,W,H);
     } else if(res) hint("얼굴을 화면 가운데에 맞춰 주세요");
   }
@@ -599,18 +620,19 @@ const DIRNAME=["오른쪽","오른쪽 아래","아래","왼쪽 아래","왼쪽",
 function nextHint(){
   const miss=S.kf.sec.map((v,i)=>v?null:i).filter(v=>v!==null); if(!miss.length) return "스캔 완료!";
   const cur=S.pose?secOf(S.pose):0, near=miss.sort((a,b)=>((a-cur+SECT)%SECT)-((b-cur+SECT)%SECT))[0];
-  return `고개를 천천히 ${DIRNAME[Math.round(near*360/SECT/45)%8]}으로 · 남은 방향 ${miss.length}곳`;
+  const deg=((scrAng(near*Math.PI*2/SECT)*DEG)%360+360)%360, name=DIRNAME[Math.round(deg/45)%8];
+  return S.facing==="environment"?`고객 얼굴이 화면 ${name}을 향하도록 천천히 · 남은 방향 ${miss.length}곳`:`고개를 천천히 ${name}으로 · 남은 방향 ${miss.length}곳`;
 }
 /* 화면 위 진행 링: 12구역이 채워질수록 색이 찹니다 */
 function drawRing(lm,W,H,pose){
-  const pts=OVAL.map(i=>mapPt(lm,i,W,H,true)), cx=avg(pts.map(p=>p.x)), cy=avg(pts.map(p=>p.y));
+  const pts=OVAL.map(i=>mapPt(lm,i,W,H,mirrorOn())), cx=avg(pts.map(p=>p.x)), cy=avg(pts.map(p=>p.y));
   const r=Math.max(...pts.map(p=>Math.hypot(p.x-cx,p.y-cy)))*1.18, k=W/900, step=Math.PI*2/SECT;
   sctx.lineCap="round";
-  for(let i=0;i<SECT;i++){ const a0=i*step-step/2+.06, a1=i*step+step/2-.06;
+  for(let i=0;i<SECT;i++){ const c=scrAng(i*step), a0=c-step/2+.06, a1=c+step/2-.06;
     sctx.strokeStyle=S.kf.sec[i]?"#d9485f":"rgba(255,255,255,.28)"; sctx.lineWidth=(S.kf.sec[i]?9:6)*k; sctx.beginPath(); sctx.arc(cx,cy,r,a0,a1); sctx.stroke(); }
   sctx.strokeStyle=S.kf.front?"rgba(217,72,95,.9)":"rgba(255,255,255,.5)"; sctx.lineWidth=2*k; sctx.setLineDash([6*k,6*k]);
   sctx.beginPath(); sctx.ellipse(cx,cy,r*.62,r*.8,0,0,Math.PI*2); sctx.stroke(); sctx.setLineDash([]);
-  if(pose){ const mag=Math.min(Math.hypot(pose.yaw,pose.pitch),60), a=Math.atan2(-pose.pitch,-pose.yaw), rr=r*(mag/60);
+  if(pose){ const mag=Math.min(Math.hypot(pose.yaw,pose.pitch),60), a=scrAng(Math.atan2(-pose.pitch,pose.yaw)), rr=r*(mag/60);
     sctx.fillStyle="#fff"; sctx.beginPath(); sctx.arc(cx+Math.cos(a)*rr,cy+Math.sin(a)*rr,6*k,0,7); sctx.fill(); }
 }
 function liveModel(lm,W,H){ const C=canonOf(raw3D(lm,W,H)), tris=orientTris(baseTris(lm),C); setModels([makeModel(C,tris,[{lm,tex:videoTex,tv:tris.map(()=>1)}])]); $("scanEmpty").style.display="none"; $("scanNote").textContent="실시간 · 카메라 영상"; }
@@ -623,19 +645,24 @@ function onKeyframes(){
 function updateScanUI(){
   const c=coverage(), pct=Math.round(c/(SECT+1)*100), V=pickViews(), any=allKF().length;
   $("pct").textContent=pct+"%"; $("track").style.width=pct+"%";
-  $("pctMsg").textContent=S.live?(S.kf.front?"고개를 원을 그리듯 돌려 주세요":"정면을 바라봐 주세요"):any?"스캔한 데이터가 있어요":"스캔 준비";
+  $("pctMsg").textContent=S.live?(S.kf.front?(S.facing==="environment"?"고객이 고개를 원을 그리듯 돌리게 해 주세요":"고개를 원을 그리듯 돌려 주세요"):"정면부터 맞춰 주세요"):any?"스캔한 데이터가 있어요":"스캔 준비";
   $("chips").innerHTML=["front","left","right","below"].map(k=>{const v=V[k],ok=v&&VIEWDEF[k].ok(v.pose);return `<div class="chip ${v?(ok?"ok":"warn"):""}">${VIEWDEF[k].name}<i>${v?(ok?"확보":"각도 부족"):"필요"}</i></div>`;}).join("");
   const b=$("btnScan");
   if(S.live){ b.textContent=S.kf.front?"스캔 마치고 분석 보기":"스캔 중지"; b.className="btn primary block"; }
   else if(any){ b.textContent="3D 분석 보기"; b.className="btn accent block"; }
   else { b.textContent="스캔 시작"; b.className="btn primary block"; }
   $("btnReset").hidden=!any; $("btnPhotos").hidden=S.live;
+  $("camSeg").querySelectorAll("button").forEach(x=>x.classList.toggle("on",x.dataset.f===S.facing));
+  $("scanFine").textContent=(S.facing==="environment"
+    ?"상담실장이 고객 정면 1m 정도에서 후면 카메라로 촬영하고, 고객은 고개를 천천히 원을 그리듯 돌립니다. 멀리서 찍을수록 렌즈 왜곡이 줄어 비율이 정확해요."
+    :"정면을 본 뒤 고개를 천천히 원을 그리듯 돌려 주세요. 셀프 촬영은 가까이서 찍혀 코가 실제보다 크게 보일 수 있어요.")
+    +" 링이 모두 채워지면 자동으로 분석 화면으로 넘어갑니다. 영상은 이 기기 안에서만 처리되고 서버로 전송되지 않습니다.";
 }
 function renderScanStatic(){
   const f=S.kf.front||allKF()[0];
   if(!f){ $("empty").style.display="flex"; sctx.clearRect(0,0,stage.width,stage.height); return; }
   $("empty").style.display="none"; stage.width=f.W; stage.height=f.H;
-  sctx.save(); sctx.translate(f.W,0); sctx.scale(-1,1); sctx.drawImage(f.canvas,0,0); sctx.restore();
+  drawFrame(f.canvas,f.W,f.H);
   drawRing(f.lm,f.W,f.H,null);
 }
 $("btnScan").onclick=()=>{
@@ -644,6 +671,11 @@ $("btnScan").onclick=()=>{
 };
 $("btnReset").onclick=()=>{ if(S.live) stopScan(); allKF().forEach(k=>k.tex.dispose()); S.kf={front:null,sec:Array(SECT).fill(null)}; S.analysis=null; resetSim();
   clearModels(); $("scanEmpty").style.display="flex"; $("scanNote").textContent=""; renderScanStatic(); updateScanUI(); updateTabs(); startScan(); };
+$("camSeg").onclick=async e=>{
+  const b=e.target.closest("button"); if(!b||b.dataset.f===S.facing) return;
+  S.facing=b.dataset.f; const wasLive=S.live; if(wasLive) stopScan();
+  root.scale.x=mirrorOn()?-1:1; updateScanUI(); if(wasLive) await startScan(); else renderScanStatic();
+};
 $("btnPhotos").onclick=()=>$("files").click();
 $("files").onchange=async e=>{ const fs=[...e.target.files]; e.target.value=""; if(fs.length) await processPhotos(fs.map(f=>URL.createObjectURL(f))); };
 async function processPhotos(urls){
@@ -762,7 +794,7 @@ function go(page){
   ["scan","analysis","simulate"].forEach(p=>$("page-"+p).hidden=p!==page);
   $("tabs").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.dataset.page===page));
   $("btnRecord").hidden=page==="scan";
-  if(page==="scan"){ mount("slot-scan"); root.scale.x=-1; if(S.analysis&&!S.live){setModels([makeModel(S.analysis.fused,S.analysis.tris,kfViews(S.analysis))]);V3.auto=true;} if(!S.live) renderScanStatic(); updateScanUI(); }
+  if(page==="scan"){ mount("slot-scan"); root.scale.x=mirrorOn()?-1:1; if(S.analysis&&!S.live){setModels([makeModel(S.analysis.fused,S.analysis.tris,kfViews(S.analysis))]);V3.auto=true;} if(!S.live) renderScanStatic(); updateScanUI(); }
   else { V3.auto=true; setViewSeg("auto"); if(page==="analysis") renderAnalysis(); else renderSim(); }
   window.scrollTo(0,0);
 }
@@ -803,7 +835,7 @@ mount("slot-scan"); updateScanUI();
     const opts=d=>({baseOptions:{modelAssetPath:MODEL,delegate:d},runningMode:"VIDEO",numFaces:1});
     try{ S.landmarker=await FaceLandmarker.createFromOptions(fileset,opts("GPU")); }catch{ S.landmarker=await FaceLandmarker.createFromOptions(fileset,opts("CPU")); }
     $("btnScan").disabled=false;
-    $("empty").innerHTML="<b>스캔을 시작해 주세요</b><span>정면을 본 뒤 고개를 천천히 원을 그리듯 돌리면 3D 얼굴이 실시간으로 만들어집니다.</span>";
+    $("empty").innerHTML="<b>스캔을 시작해 주세요</b><span>정면에서 시작해 고개를 천천히 원을 그리듯 돌리면 3D 얼굴이 실시간으로 만들어집니다.</span>";
   }catch(err){ $("empty").innerHTML=`<b>모델을 불러오지 못했습니다</b><span>${err.message}<br>인터넷 연결을 확인해 주세요.</span>`; }
 })();
 </script>
